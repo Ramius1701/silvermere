@@ -156,6 +156,12 @@ silvermere restore data\backups\silvermere-20261017-040000.db
 
 With the server stopped, a copy of the whole `data` folder is also a complete backup.
 
+**Moving to another computer.** Silvermere seals the account email addresses and the web
+session key to this computer (Windows DPAPI), so that a copy of `data` taken without your
+knowledge gives away as little as possible. A backup restored on another computer keeps the
+world, the accounts, their passwords and the characters, but the email addresses read as blank,
+and a new web session key is made (sysops sign in to the web pages again).
+
 **Update** to a new release:
 
 1. Back up: `silvermere backup` in a Command Prompt in the Silvermere folder (safe while it runs).

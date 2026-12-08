@@ -19,7 +19,7 @@ web_bind = "127.0.0.1:8088"   # host:port; empty = off. The web pages: documenta
 # A non-loopback server.admin_bind also refuses to start without at least one token.
 # [[admin.tokens]]
 # name = "ops"   # shown in the audit rows
-# token = "<a long random secret>"
+# sha256 = "<64 hex digits>"   # the SHA-256 of the token, as `silvermere admin token new` prints it; a plain `token = "..."` also works, but anyone who reads this file can then use it
 # scopes = ["read"]   # read, broadcast, sysop
 
 [database]

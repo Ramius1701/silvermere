@@ -1,0 +1,101 @@
+//! `accounts.email` sealed to this computer where it can be (Windows), read back, and
+//! addresses stored before sealing sealed in place.
+
+use crate::common;
+
+use common::*;
+use silvermere_db::Db;
+use silvermere_types::ids::AccountId;
+
+async fn raw_email(db: &Db, id: AccountId) -> Option<String> {
+    sqlx::query_scalar("SELECT email FROM accounts WHERE id = $1")
+        .bind(id.0)
+        .fetch_one(&db.pool())
+        .await
+        .unwrap()
+}
+
+async fn set_raw_email(db: &Db, id: AccountId, email: &str) {
+    sqlx::query("UPDATE accounts SET email = $1 WHERE id = $2")
+        .bind(email.to_string())
+        .bind(id.0)
+        .execute(&db.pool())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_address_is_sealed_in_the_database_and_reads_back() {
+    let db = db().await;
+    let mut seq = Seq::new(1);
+    let mut acc = account(&mut seq, "Lars");
+    acc.email = Some("lars@example.com".into());
+    let id = db.accounts().insert(&acc).await.unwrap();
+    let raw = raw_email(&db, id).await.unwrap();
+    if silvermere_seal::available() {
+        assert!(silvermere_seal::is_sealed(&raw), "{raw}");
+        assert!(
+            !raw.contains("lars"),
+            "a copied database does not show the address"
+        );
+    } else {
+        assert_eq!(
+            raw, "lars@example.com",
+            "kept as written where nothing seals"
+        );
+    }
+    let back = db.accounts().get(id).await.unwrap().unwrap();
+    assert_eq!(back.account, acc);
+    // and through an update
+    acc.email = Some("lars@example.org".into());
+    db.accounts().update(id, &acc).await.unwrap();
+    let back = db.accounts().by_username("lars").await.unwrap().unwrap();
+    assert_eq!(back.account.email.as_deref(), Some("lars@example.org"));
+}
+
+#[tokio::test]
+async fn addresses_from_before_are_sealed_in_place() {
+    let db = db().await;
+    let mut seq = Seq::new(2);
+    let mia = new_account(&db, &mut seq, "Mia").await;
+    let ned = new_account(&db, &mut seq, "Ned").await;
+    set_raw_email(&db, mia, "mia@example.com").await;
+    let sealed = db.accounts().seal_emails().await.unwrap();
+    let raw = raw_email(&db, mia).await.unwrap();
+    if silvermere_seal::available() {
+        assert_eq!(sealed, 1, "Ned's address was sealed when saved");
+        assert!(silvermere_seal::is_sealed(&raw));
+        assert!(silvermere_seal::is_sealed(
+            &raw_email(&db, ned).await.unwrap()
+        ));
+    } else {
+        assert_eq!(sealed, 0);
+        assert_eq!(raw, "mia@example.com");
+    }
+    let back = db.accounts().get(mia).await.unwrap().unwrap();
+    assert_eq!(back.account.email.as_deref(), Some("mia@example.com"));
+    // a second start has nothing left to do
+    assert_eq!(db.accounts().seal_emails().await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn an_address_sealed_on_another_computer_reads_as_blank() {
+    let db = db().await;
+    let mut seq = Seq::new(3);
+    let id = new_account(&db, &mut seq, "Olga").await;
+    let foreign = format!(
+        "{}{}",
+        silvermere_seal::PREFIX,
+        silvermere_seal::hex(&[1u8; 200])
+    );
+    set_raw_email(&db, id, &foreign).await;
+    let back = db.accounts().get(id).await.unwrap().unwrap();
+    assert_eq!(
+        back.account.email, None,
+        "the address is lost, the account is not"
+    );
+    assert_eq!(back.account.username, "Olga");
+    // and the seal-in-place pass leaves it alone
+    db.accounts().seal_emails().await.unwrap();
+    assert_eq!(raw_email(&db, id).await.unwrap(), foreign);
+}

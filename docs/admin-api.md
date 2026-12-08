@@ -601,7 +601,9 @@ error.
   with all three scopes. A start-up `warn` is logged when it is used while `server.admin_bind`
   is not a loopback address. `SILVERMERE_ADMIN_TOKENS` (a JSON array of
   `{"name","sha256"|"token","scopes"}`) and a plain `token = "..."` entry (hashed on load)
-  are also read.
+  are also read. A plain `token` in `silvermere.toml` logs a start-up `warn`: anyone who can
+  read the file can use it. Prefer `sha256`; `silvermere account delete` on a running server
+  needs a plain token, which `SILVERMERE_ADMIN_TOKEN` gives without writing it in the file.
 
 ## Compatibility promises
 

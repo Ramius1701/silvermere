@@ -43,7 +43,10 @@ fsd <- engine
 - Third-party versions are pinned once in `[workspace.dependencies]` in the root
   `Cargo.toml`; crates use `name.workspace = true`. Use the libraries already there; a change
   that needs a different one raises it first.
-- Library crates use `thiserror`; binaries use `anyhow`. `unsafe` is forbidden workspace-wide.
+- `silvermere-seal` (sealing secrets kept on disk, DPAPI on Windows) depends on no other
+  silvermere crate; `db` and `bin` use it.
+- Library crates use `thiserror`; binaries use `anyhow`. `unsafe` is forbidden workspace-wide,
+  except in `silvermere-seal`'s Windows module, which calls DPAPI through `windows-sys`.
 
 New crates start from [`crates/_template/`](crates/_template/) (not a workspace member):
 copy it, replace `NAME`, add it to the workspace members and to

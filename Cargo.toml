@@ -10,6 +10,7 @@ members = [
     "crates/silvermere-import",
     "crates/silvermere-net",
     "crates/silvermere-rules",
+    "crates/silvermere-seal",
     "crates/silvermere-testkit",
     "crates/silvermere-text",
     "crates/silvermere-types",
@@ -38,6 +39,7 @@ silvermere-fsd = { path = "crates/silvermere-fsd" }
 silvermere-import = { path = "crates/silvermere-import" }
 silvermere-net = { path = "crates/silvermere-net" }
 silvermere-rules = { path = "crates/silvermere-rules" }
+silvermere-seal = { path = "crates/silvermere-seal" }
 silvermere-testkit = { path = "crates/silvermere-testkit" }
 silvermere-text = { path = "crates/silvermere-text" }
 silvermere-types = { path = "crates/silvermere-types" }
@@ -78,6 +80,8 @@ tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+# silvermere-seal only, on Windows: CryptProtectData. Already in the tree through tokio and others.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 ureq = { version = "3.5.0", default-features = false, features = ["rustls"] }
 
 # T-111: etcetera without the SHGetKnownFolderPath call that loads user32.dll on Windows (see

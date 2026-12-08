@@ -1,4 +1,9 @@
 //! Accounts: `accounts` and `account_roles`. These writes are awaited by the engine, never queued.
+//!
+//! `accounts.email` is sealed to this computer where `silvermere-seal` can (Windows): a copied
+//! database shows `dpapi:...` instead of the address, and on another computer the address
+//! reads as absent. Elsewhere it is stored as written. Nothing looks an account up by its
+//! address, so the column need not be searchable.
 
 use jiff::Timestamp;
 use silvermere_types::ids::AccountId;
@@ -21,7 +26,8 @@ pub struct Account {
     pub username: String,
     /// argon2id PHC string, empty until set.
     pub password_hash: String,
-    /// Optional contact address.
+    /// Optional contact address (sealed in the database where possible; `None` when it was
+    /// sealed on another computer).
     pub email: Option<String>,
     /// When the account was created.
     pub created: Timestamp,
@@ -66,11 +72,38 @@ const COLS: &[&str] = &[
     "flags",
 ];
 
+/// What `accounts.email` is sealed as (`silvermere-seal`).
+const EMAIL_PURPOSE: &str = "accounts.email";
+
+/// The stored form of an address: sealed where possible. If sealing fails the address is kept
+/// as written, and the next start seals it ([`Accounts::seal_emails`]).
+fn seal_email(email: &str) -> String {
+    silvermere_seal::seal_text(email, EMAIL_PURPOSE).unwrap_or_else(|e| {
+        tracing::warn!(%e, "an account's email address cannot be sealed; it is kept as written until the next start");
+        email.to_string()
+    })
+}
+
+/// The address a stored `accounts.email` holds; `None` when it was sealed on another
+/// computer (said once per run, not once per account).
+fn open_email(stored: &str) -> Option<String> {
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    match silvermere_seal::open_text(stored, EMAIL_PURPOSE) {
+        silvermere_seal::Stored::Unreadable(e) => {
+            if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::warn!(%e, "account email addresses sealed on another computer read as blank");
+            }
+            None
+        }
+        other => other.value(),
+    }
+}
+
 fn args(a: &Account) -> Args {
     let mut args = Args::new();
     args.add(&a.username)
         .add(&a.password_hash)
-        .add(a.email.as_deref())
+        .add(a.email.as_deref().map(seal_email))
         .add(a.created.to_string())
         .add(a.last_login.map(|t| t.to_string()))
         .add(a.flags);
@@ -120,7 +153,7 @@ async fn load(conn: &mut Conn, where_: &str, args: Args) -> Result<Option<Accoun
     let mut account = Account {
         username: g.text("username")?,
         password_hash: g.text("password_hash")?,
-        email: g.opt_text("email")?,
+        email: g.opt_text("email")?.and_then(|e| open_email(&e)),
         created: parse_ts("accounts", "created", &g.text("created")?)?,
         last_login: g
             .opt_text("last_login")?
@@ -220,6 +253,40 @@ impl<'a> Accounts<'a> {
         let done = update(&mut tx, id, account).await?;
         tx.commit().await?;
         Ok(done)
+    }
+
+    /// Seals every address still stored as written (from before sealing, or one that could
+    /// not be sealed when saved); the number sealed. Nothing to do where sealing is not
+    /// available.
+    pub async fn seal_emails(&self) -> Result<u64> {
+        if !silvermere_seal::available() {
+            return Ok(0);
+        }
+        let mut conn = self.db.pool().acquire().await?;
+        let rows = Args::new()
+            .query(format!(
+                "SELECT id, email FROM accounts WHERE email IS NOT NULL AND email <> '' AND email NOT LIKE '{}%'",
+                silvermere_seal::PREFIX
+            ))
+            .fetch_all(&mut *conn)
+            .await?;
+        let mut sealed = 0;
+        for row in rows {
+            let g = Get::new(&row, "accounts");
+            let (id, email) = (g.i64("id")?, g.text("email")?);
+            let Ok(stored) = silvermere_seal::seal_text(&email, EMAIL_PURPOSE) else {
+                continue;
+            };
+            let mut a = Args::new();
+            a.add(stored).add(id).add(email);
+            // only if it is still the address read, so a save in between is not undone
+            let done = a
+                .query("UPDATE accounts SET email = $1 WHERE id = $2 AND email = $3".to_string())
+                .execute(&mut *conn)
+                .await?;
+            sealed += done.rows_affected();
+        }
+        Ok(sealed)
     }
 
     /// Deletes account `id` and everything keyed to it (its character, profile, evil

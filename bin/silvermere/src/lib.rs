@@ -445,6 +445,17 @@ pub async fn serve_world_with_db(
     moderation::restore(&events_db, &realm, &ip_bans)
         .await
         .context("reading the closed realm and the IP bans")?;
+    // addresses saved before sealing (or before this computer could seal them) are sealed now
+    match events_db.accounts().seal_emails().await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            accounts = n,
+            "account email addresses sealed to this computer"
+        ),
+        Err(e) => {
+            tracing::warn!(%e, "account email addresses cannot be sealed; they stay as they were")
+        }
+    }
     let (shutdown, stop) = watch::channel(false);
     let (to_engine, from_bin) = mpsc::channel();
     let (outputs, from_engine) = mpsc::channel();

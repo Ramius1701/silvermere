@@ -21,6 +21,7 @@ silvermere-db.workspace = true
 silvermere-engine.workspace = true
 silvermere-import.workspace = true
 silvermere-net.workspace = true
+silvermere-seal.workspace = true
 silvermere-text.workspace = true
 silvermere-types.workspace = true
 silvermere-web.workspace = true

@@ -15,3 +15,4 @@ mod persist;
 mod persist_batch;
 mod persist_latency;
 mod schema_roundtrip;
+mod sealed_email;
