@@ -286,7 +286,25 @@ impl<'a> Accounts<'a> {
                 .await?;
             sealed += done.rows_affected();
         }
+        drop(conn);
+        if sealed > 0 && self.db.dialect() == Dialect::Sqlite {
+            self.rebuild_sqlite_file().await;
+        }
         Ok(sealed)
+    }
+
+    /// Rewrites the SQLite file after addresses were sealed, so no plain copy is left in
+    /// pages written before `secure_delete` was on (a database from an earlier version),
+    /// nor in the write-ahead log. A failure is logged, not returned: the addresses are
+    /// sealed either way, and `VACUUM` run by hand finishes the job.
+    async fn rebuild_sqlite_file(&self) {
+        let pool = self.db.pool();
+        for sql in ["VACUUM", "PRAGMA wal_checkpoint(TRUNCATE)"] {
+            if let Err(e) = sqlx::query(sql).execute(&pool).await {
+                tracing::warn!(%e, statement = sql, "the database file could not be rewritten after sealing email addresses; plain copies may remain in its free space until VACUUM is run on it");
+                return;
+            }
+        }
     }
 
     /// Deletes account `id` and everything keyed to it (its character, profile, evil

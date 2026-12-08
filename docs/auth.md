@@ -28,8 +28,11 @@ ends at "authenticated, account loaded". Passwords travel inside the dialogue as
 On Windows the server seals each account's `email` to the computer with DPAPI (machine scope,
 with an entropy string naming Silvermere and the column), and stores it as `dpapi:` and hex. A
 copy of `silvermere.db` taken off the computer shows no address. Addresses saved by an earlier
-version are sealed in place at the next start (the log says how many). Nothing looks an account
-up by its address, so nothing else changes.
+version are sealed in place at the next start (the log says how many), and the SQLite file is
+then rewritten (`VACUUM`) so no plain copy is left in its free space; every SQLite connection
+also runs with `secure_delete` on. Nothing looks an account up by its address, so nothing else
+changes. A program running on the same computer can still open the addresses: what sealing
+does and does not protect is in [windows.md](windows.md#stopping-backing-up-updating).
 
 A database moved to another computer, restored there from a backup, or opened on Linux or macOS
 keeps every account and its password, but the addresses read as blank; saving such an account

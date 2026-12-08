@@ -214,10 +214,20 @@ pub fn api_state(
             "SILVERMERE_ADMIN_TOKEN gives a token with every scope and the admin API is not on loopback; issue named tokens with `silvermere admin token new`"
         );
     }
-    for name in plain_tokens(cfg) {
+    // On Windows a plain `token` in the file is sealed at startup (`seal_admin_tokens`),
+    // which says so itself if it cannot; elsewhere nothing seals it.
+    if !silvermere_seal::available() {
+        for name in plain_tokens(cfg) {
+            tracing::warn!(
+                token = %name,
+                "an admin token is kept in plain text (`token = ...`): anyone who can read the config can use it. Replace it with `sha256 = ...` (`silvermere admin token new` prints one)"
+            );
+        }
+    }
+    for name in &cfg.admin.unreadable_tokens {
         tracing::warn!(
             token = %name,
-            "an admin token is kept in plain text (`token = ...`): anyone who can read the config can use it. Replace it with `sha256 = ...` (`silvermere admin token new` prints one)"
+            "an admin token was sealed on another computer and cannot be used here; make a new one with `silvermere admin token new`"
         );
     }
     ApiState {

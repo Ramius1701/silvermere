@@ -232,6 +232,7 @@ async fn the_admin_api_shows_the_last_run_and_the_backups() {
             scopes: vec![TokenScope::Read],
         }],
         legacy_env_token: false,
+        ..Default::default()
     };
     let folder = backups::folder(&cfg);
     std::fs::create_dir_all(&folder).unwrap();
@@ -298,6 +299,7 @@ async fn a_scheduled_backup_runs_inside_a_serving_server() {
             scopes: vec![TokenScope::Read],
         }],
         legacy_env_token: false,
+        ..Default::default()
     };
     let running = silvermere::serve_in_process(cfg, SystemClock, SeededRng::new(1))
         .await

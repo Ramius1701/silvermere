@@ -601,9 +601,18 @@ error.
   with all three scopes. A start-up `warn` is logged when it is used while `server.admin_bind`
   is not a loopback address. `SILVERMERE_ADMIN_TOKENS` (a JSON array of
   `{"name","sha256"|"token","scopes"}`) and a plain `token = "..."` entry (hashed on load)
-  are also read. A plain `token` in `silvermere.toml` logs a start-up `warn`: anyone who can
-  read the file can use it. Prefer `sha256`; `silvermere account delete` on a running server
-  needs a plain token, which `SILVERMERE_ADMIN_TOKEN` gives without writing it in the file.
+  are also read.
+- **A `token` written in the file.** The CLI commands that call a running server
+  (`silvermere sysop ...`, `silvermere mod apply`, `silvermere account delete`) send a
+  token's secret, so they need a `token` entry, not only a `sha256`. On Windows the server
+  seals each plain `token` in `silvermere.toml` to the computer at start-up (DPAPI, the same
+  way as the [web session key](web.md)): the file then holds `token = "dpapi:..."`, the
+  comments and the rest of the file are kept, and the commands go on working, because the
+  settings open it again when they are read. A copy of the file taken to another computer
+  shows no usable secret, and a sealed `token` that cannot be opened (the file came from
+  another computer) is left out with a start-up `warn`. Elsewhere than Windows a plain
+  `token` stays as written and logs a start-up `warn`: anyone who can read the file can use
+  it, so prefer `sha256` there, with `SILVERMERE_ADMIN_TOKEN` for the commands.
 
 ## Compatibility promises
 
