@@ -339,6 +339,9 @@ impl Harness {
                 character: Some(Box::new(character)),
                 profile: None,
                 evil_points: None,
+                description: None,
+                registry: None,
+                registry_loaded: true,
                 may_gossip: true,
                 may_auction: true,
                 sysop_keys: silvermere_engine::commands::sysop::Keys::empty(),
@@ -1312,6 +1315,9 @@ mod account_delete {
                 character: Some(Box::new(stale)),
                 profile: None,
                 evil_points: None,
+                description: None,
+                registry: None,
+                registry_loaded: true,
                 may_gossip: true,
                 may_auction: true,
                 sysop_keys: silvermere_engine::commands::sysop::Keys::empty(),
@@ -1811,19 +1817,34 @@ mod untimed_restock {
     }
 
     #[test]
-    fn gang_shops_and_shops_from_200_are_untouched() {
-        let mut h = with_shops(vec![
-            shop(GANG_STORE, ShopType::GangShop, &[slot(0, 5, 0, 3, 100)]),
-            shop(HIGH_STORE, ShopType::General, &[slot(0, 5, 0, 3, 100)]),
-        ]);
+    fn gang_shops_are_untouched() {
+        let mut h = with_shops(vec![shop(
+            GANG_STORE,
+            ShopType::GangShop,
+            &[slot(0, 5, 0, 3, 100)],
+        )]);
         h.w().shops.get_mut(&GANG_STORE).unwrap().stock[1] = slot(9, 5, 0, 3, 100);
-        h.w().shops.get_mut(&HIGH_STORE).unwrap().stock[1] = slot(9, 5, 0, 3, 100);
         let mark = h.log.len();
         let report = h.run_cleanup();
         assert_eq!(qty(&mut h, GANG_STORE)[..2], [0, 9]);
-        assert_eq!(qty(&mut h, HIGH_STORE)[..2], [0, 9]);
         assert_eq!(report.shop_slots_restocked, 0);
         assert!(stock_saves_since(&h, mark).is_empty());
+    }
+
+    // Issue #80: the original's 200-shop table was a size, not a rule; shop 200 gets the roll
+    #[test]
+    fn shops_from_200_are_topped_up_too() {
+        let mut h = with_shops(vec![shop(
+            HIGH_STORE,
+            ShopType::General,
+            &[slot(0, 5, 0, 3, 100)],
+        )]);
+        h.w().shops.get_mut(&HIGH_STORE).unwrap().stock[1] = slot(9, 5, 0, 3, 100);
+        let mark = h.log.len();
+        let report = h.run_cleanup();
+        assert_eq!(qty(&mut h, HIGH_STORE)[..2], [3, 5]);
+        assert_eq!(report.shop_slots_restocked, 1);
+        assert_eq!(stock_saves_since(&h, mark), [HIGH_STORE]);
     }
 
     // The cleanup's untimed rolls are start-up's, drawn in the same order

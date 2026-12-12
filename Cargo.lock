@@ -2282,7 +2282,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2320,7 +2320,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere-api"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "axum",
  "metrics",
@@ -2341,7 +2341,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere-auth"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "argon2",
  "jiff",
@@ -2359,7 +2359,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere-db"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "jiff",
  "metrics",
@@ -2377,7 +2377,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere-engine"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "fancy-regex",
  "insta",
@@ -2401,14 +2401,14 @@ dependencies = [
 
 [[package]]
 name = "silvermere-fsd"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "silvermere-import"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "jetdb",
  "jiff",
@@ -2428,7 +2428,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere-net"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "proptest",
  "socket2",
@@ -2439,7 +2439,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere-rules"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "jiff",
  "proptest",
@@ -2459,7 +2459,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere-testkit"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "fancy-regex",
  "insta",
@@ -2489,7 +2489,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere-text"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "insta",
  "miniz_oxide",
@@ -2508,7 +2508,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere-types"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "bitflags 2.13.2",
  "jiff",
@@ -2520,7 +2520,7 @@ dependencies = [
 
 [[package]]
 name = "silvermere-web"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "axum",
  "pulldown-cmark",
