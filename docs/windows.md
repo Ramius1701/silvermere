@@ -156,6 +156,28 @@ silvermere restore data\backups\silvermere-20261017-040000.db
 
 With the server stopped, a copy of the whole `data` folder is also a complete backup.
 
+**Moving to another computer.** Silvermere seals the account email addresses and the web
+session key to this computer (Windows DPAPI), so that a copy of `data` taken without your
+knowledge gives away as little as possible. A backup restored on another computer keeps the
+world, the accounts, their passwords and the characters, but the email addresses read as blank,
+and a new web session key is made (sysops sign in to the web pages again). An admin `token`
+written in `silvermere.toml` is sealed the same way and cannot be used there: make a new one.
+
+**What sealing protects, and what it does not.** The seal is tied to the computer (DPAPI's
+machine scope), not to a password, so it guards against *copies*: a backup carried off, a
+`data` folder read through a hole in some other program, a disk taken out. It does not guard
+against a program that runs on this computer, which can ask Windows to open the values just
+as Silvermere does. Keep the server's folder readable by the accounts that need it only.
+
+- Sealing starts at the first start of a version that seals. Backups made before then, and
+  any copy already taken, hold the addresses and the session key as they were: delete or
+  replace the old backups, and if a copy may have been taken, treat the session key and any
+  plain admin token in it as known (a new web session key: stop the server, delete
+  `data\web-session.key`, start it; new tokens: `silvermere admin token new`).
+- When the server seals addresses it rewrites the database file once (`VACUUM`), and from
+  then on SQLite zeroes what a write replaces (`secure_delete`), so an old plain address does
+  not stay behind in the file's free space.
+
 **Update** to a new release:
 
 1. Back up: `silvermere backup` in a Command Prompt in the Silvermere folder (safe while it runs).

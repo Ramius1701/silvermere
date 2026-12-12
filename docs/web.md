@@ -115,8 +115,11 @@ mod.
 ## Signing in
 
 A session is a signed cookie (HMAC-SHA256 with a key the server keeps in
-`<data_dir>/web-session.key`, readable by the server's user only), so a restart keeps you
-signed in. It ends:
+`<data_dir>/web-session.key`), so a restart keeps you signed in. On Windows the file holds the
+key sealed to the computer with DPAPI (`dpapi:` and hex), so a copy taken elsewhere cannot sign
+a cookie; a plain file from an earlier version is sealed in place at the next start, and a file
+sealed on another computer is replaced by a new key (everyone signs in again). Elsewhere the
+file holds the key as hex, readable by the server's user only. It ends:
 
 - after 30 minutes without a request (the console's own refreshes do not count), and after
   12 hours at most;

@@ -214,6 +214,22 @@ pub fn api_state(
             "SILVERMERE_ADMIN_TOKEN gives a token with every scope and the admin API is not on loopback; issue named tokens with `silvermere admin token new`"
         );
     }
+    // On Windows a plain `token` in the file is sealed at startup (`seal_admin_tokens`),
+    // which says so itself if it cannot; elsewhere nothing seals it.
+    if !silvermere_seal::available() {
+        for name in plain_tokens(cfg) {
+            tracing::warn!(
+                token = %name,
+                "an admin token is kept in plain text (`token = ...`): anyone who can read the config can use it. Replace it with `sha256 = ...` (`silvermere admin token new` prints one)"
+            );
+        }
+    }
+    for name in &cfg.admin.unreadable_tokens {
+        tracing::warn!(
+            token = %name,
+            "an admin token was sealed on another computer and cannot be used here; make a new one with `silvermere admin token new`"
+        );
+    }
     ApiState {
         engine,
         events: ApiState::event_bus(),
@@ -246,5 +262,41 @@ pub async fn forward_game_events(
             }
             Err(e) => tracing::warn!(%e, kind = ev.kind(), "event row not written"),
         }
+    }
+}
+
+/// The names of the configured tokens whose secret is written in the config itself
+/// (`token = "..."` without `sha256`), not the `SILVERMERE_ADMIN_TOKEN` one, which lives in
+/// the environment.
+pub fn plain_tokens(cfg: &Config) -> Vec<&str> {
+    cfg.admin
+        .tokens
+        .iter()
+        .filter(|t| t.sha256.is_none() && t.token.is_some())
+        .filter(|t| !(cfg.admin.legacy_env_token && t.name == crate::config::LEGACY_TOKEN_NAME))
+        .map(|t| t.name.as_str())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_tokens_written_in_plain_in_the_config_are_named() {
+        let mut cfg = Config::check_file_text(
+            "[[admin.tokens]]\nname = \"hashed\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n\n[[admin.tokens]]\nname = \"plain\"\ntoken = \"s3cr3t\"\n",
+        )
+        .unwrap();
+        assert_eq!(plain_tokens(&cfg), vec!["plain"]);
+        // the SILVERMERE_ADMIN_TOKEN token lives in the environment, not the file
+        cfg.admin.tokens.push(crate::config::TokenCfg {
+            name: crate::config::LEGACY_TOKEN_NAME.into(),
+            sha256: None,
+            token: Some("env".into()),
+            scopes: vec![],
+        });
+        cfg.admin.legacy_env_token = true;
+        assert_eq!(plain_tokens(&cfg), vec!["plain"]);
     }
 }

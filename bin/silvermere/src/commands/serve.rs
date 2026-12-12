@@ -26,6 +26,7 @@ pub fn run_with(cfg: &Config, args: &ServeArgs, first_start: bool) -> anyhow::Re
         print!("{}", cfg.to_toml()?);
         return Ok(ExitCode::SUCCESS);
     }
+    seal_tokens_in_config_file(cfg);
     let mut cfg = cfg.clone();
     loop {
         let (code, restart) = serve_once(&cfg, first_start)?;
@@ -42,6 +43,31 @@ pub fn run_with(cfg: &Config, args: &ServeArgs, first_start: bool) -> anyhow::Re
         }
         tracing::info!("restarting in this process");
         cfg = crate::restart::reload_config()?;
+    }
+}
+
+/// Seals the admin tokens written in plain text in the settings file this run read (on
+/// Windows; see [`super::config::seal_admin_tokens`]). The loaded settings already hold
+/// the secrets, so the run itself is unchanged; a failure leaves the file as it was.
+fn seal_tokens_in_config_file(cfg: &Config) {
+    let (data_dir, ov) = crate::config::invocation()
+        .cloned()
+        .unwrap_or((None, crate::config::Overrides::default()));
+    let Ok(Some(file)) = crate::config::config_file(data_dir.as_deref(), &ov) else {
+        return;
+    };
+    match super::config::seal_admin_tokens(&file, &cfg.data_dir) {
+        Ok(names) if names.is_empty() => {}
+        Ok(names) => tracing::info!(
+            tokens = %names.join(", "),
+            file = %file.display(),
+            "admin tokens written in plain text are now sealed to this computer"
+        ),
+        Err(e) => tracing::warn!(
+            %e,
+            file = %file.display(),
+            "admin tokens written in plain text could not be sealed; anyone who can read the file can use them"
+        ),
     }
 }
 

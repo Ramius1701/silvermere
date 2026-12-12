@@ -15,13 +15,31 @@ ends at "authenticated, account loaded". Passwords travel inside the dialogue as
 | `id` | `accounts.id` | |
 | `username` | `accounts.username` | 1-29 printable ASCII characters (32-126, what the host's `isuidc` accepted), no leading or trailing space, not `NEW`. Unique ignoring case, stored with the case given. **Immutable**: `characters.userid` keeps a copy as the join key the game looks players up by (the original's 29-character `userid`, key 0 of `WCCUSERS`), so there is no rename command. |
 | `password_hash` | `accounts.password_hash` | argon2id PHC string, `argon2` crate defaults (19 MiB, 2 passes, 1 lane), 16-byte random salt. Passwords are 1-128 bytes; the BBS's 5-9 character rule is not enforced. |
-| `email` | `accounts.email` | Optional; the game never reads it. |
+| `email` | `accounts.email` | Optional; the game never reads it. On Windows it is sealed to the computer (DPAPI, [below](#sealed-on-windows)); elsewhere it is stored as written. |
 | `sex` | bit 0 of `accounts.flags` | `M`/`F`: the game copies the account's sex into the character and picks pronouns from it. |
 | `flags` | bits 1-4 of `accounts.flags` | `no_gossip`, `no_auction`, `no_loan`, and `door` (bit 4: the rlogin door may log in to the account, see rlogin below). |
 | `roles` | `account_roles.role` (lowercase) | `player`, `sysop`, `gameop`. |
 | `perms` | `account_roles.role` (INI name) | Explicit grants, e.g. `SYS_GOTO_KEY`. |
 | `created_at`, `last_login_at` | `accounts.created`, `accounts.last_login` | |
 | `failed_logins`, `locked_until` | the server's lockout tracker | In memory, not stored (see Lockout). |
+
+### Sealed on Windows
+
+On Windows the server seals each account's `email` to the computer with DPAPI (machine scope,
+with an entropy string naming Silvermere and the column), and stores it as `dpapi:` and hex. A
+copy of `silvermere.db` taken off the computer shows no address. Addresses saved by an earlier
+version are sealed in place at the next start (the log says how many), and the SQLite file is
+then rewritten (`VACUUM`) so no plain copy is left in its free space; every SQLite connection
+also runs with `secure_delete` on. Nothing looks an account up by its address, so nothing else
+changes. A program running on the same computer can still open the addresses: what sealing
+does and does not protect is in [windows.md](windows.md#stopping-backing-up-updating).
+
+A database moved to another computer, restored there from a backup, or opened on Linux or macOS
+keeps every account and its password, but the addresses read as blank; saving such an account
+then clears its address. Elsewhere than Windows there is nothing to seal with: the address is
+stored as written, and the database file's permissions are what protect it.
+
+The password hash is argon2id and is not sealed: it is already of no use without the password.
 
 An account is loaded once at login and read from then on, as the module set a
 player's sysop flag once at entry. A role change takes effect at the

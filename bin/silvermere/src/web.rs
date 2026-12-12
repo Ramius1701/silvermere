@@ -371,44 +371,92 @@ pub fn password_fingerprint(hash: &str) -> String {
         .collect()
 }
 
+/// What the session key is sealed as (`silvermere-seal`).
+const SESSION_KEY_PURPOSE: &str = "web-session.key";
+
 /// The key the web sessions are signed with: `<data_dir>/web-session.key`, made on first
-/// use (readable by this user only), so a restart keeps everyone signed in. When it cannot
-/// be kept, a key for this run only.
+/// use, so a restart keeps everyone signed in. On Windows the file holds the key sealed to
+/// this computer (DPAPI), and a plain file from an earlier version is sealed in place; a file
+/// sealed on another computer cannot be opened, so a new key replaces it and everyone signs
+/// in again. Elsewhere the file holds the key as hex, readable by this user only. When it
+/// cannot be kept, a key for this run only.
 pub fn session_key(data_dir: &std::path::Path) -> [u8; 32] {
     let path = data_dir.join("web-session.key");
-    let parse = |text: &str| -> Option<[u8; 32]> {
+    let parse =
+        |text: &str| -> Option<[u8; 32]> { silvermere_seal::unhex(text.trim())?.try_into().ok() };
+    let mut replace = false;
+    if let Ok(text) = std::fs::read_to_string(&path) {
         let text = text.trim();
-        let mut key = [0u8; 32];
-        if text.len() != 64 {
-            return None;
+        match silvermere_seal::open_text(text, SESSION_KEY_PURPOSE) {
+            silvermere_seal::Stored::Opened(hex) => {
+                if let Some(key) = parse(&hex) {
+                    return key;
+                }
+                replace = true;
+            }
+            silvermere_seal::Stored::Plain(hex) => {
+                if let Some(key) = parse(&hex) {
+                    if silvermere_seal::available() {
+                        match write_session_key(data_dir, &path, &key, true) {
+                            Ok(()) => {
+                                tracing::info!(file = %path.display(), "the web session key is now sealed to this computer")
+                            }
+                            Err(e) => {
+                                tracing::warn!(%e, file = %path.display(), "the web session key cannot be sealed; it stays as it was")
+                            }
+                        }
+                    }
+                    return key;
+                }
+            }
+            silvermere_seal::Stored::Unreadable(e) => {
+                tracing::warn!(%e, file = %path.display(), "the web session key was sealed on another computer: a new one replaces it, and everyone signs in to the web pages again");
+                replace = true;
+            }
         }
-        for (i, b) in key.iter_mut().enumerate() {
-            *b = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok()?;
-        }
-        Some(key)
-    };
-    if let Some(key) = std::fs::read_to_string(&path)
-        .ok()
-        .as_deref()
-        .and_then(parse)
-    {
-        return key;
     }
     let mut key = [0u8; 32];
     rand::Rng::fill_bytes(&mut rand::rng(), &mut key);
-    let text: String = key.iter().map(|b| format!("{b:02x}")).collect();
-    let written = (|| -> std::io::Result<()> {
-        std::fs::create_dir_all(data_dir)?;
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-        std::io::Write::write_all(&mut opts.open(&path)?, text.as_bytes())
-    })();
-    if let Err(e) = written {
+    if let Err(e) = write_session_key(data_dir, &path, &key, replace) {
         tracing::warn!(%e, file = %path.display(), "the web session key cannot be kept: signing in again after a restart");
     }
     key
+}
+
+/// Writes `key` to `path`, sealed where sealing is available, readable by this user only on
+/// Unix. `replace` swaps it in for the file there (written beside it, then renamed);
+/// otherwise the file must not exist yet.
+fn write_session_key(
+    data_dir: &std::path::Path,
+    path: &std::path::Path,
+    key: &[u8; 32],
+    replace: bool,
+) -> std::io::Result<()> {
+    let text = silvermere_seal::seal_text(&silvermere_seal::hex(key), SESSION_KEY_PURPOSE)
+        .map_err(std::io::Error::other)?;
+    std::fs::create_dir_all(data_dir)?;
+    let target = if replace {
+        path.with_extension("key.new")
+    } else {
+        path.to_path_buf()
+    };
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true);
+    if replace {
+        opts.create(true).truncate(true);
+    } else {
+        opts.create_new(true);
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut file = opts.open(&target)?;
+    std::io::Write::write_all(&mut file, text.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    if replace {
+        std::fs::rename(&target, path)?;
+    }
+    Ok(())
 }
 
 /// The host names the web pages answer to: `localhost`, the loopback addresses, the bind
@@ -490,5 +538,75 @@ mod startup_keys {
         }
         assert!(loads_live("game.max_top"));
         assert!(!loads_live("server.max_sessions"));
+    }
+}
+
+#[cfg(test)]
+mod session_keys {
+    use super::*;
+
+    fn dir(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("sm-session-key-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn file(dir: &std::path::Path) -> String {
+        std::fs::read_to_string(dir.join("web-session.key")).unwrap()
+    }
+
+    #[test]
+    fn a_new_key_is_kept_and_sealed_where_it_can_be() {
+        let dir = dir("new");
+        let key = session_key(&dir);
+        assert_eq!(session_key(&dir), key, "a restart keeps the key");
+        let text = file(&dir);
+        if silvermere_seal::available() {
+            assert!(
+                text.starts_with(silvermere_seal::PREFIX),
+                "sealed on Windows"
+            );
+            assert!(!text.contains(&silvermere_seal::hex(&key)));
+        } else {
+            assert_eq!(text, silvermere_seal::hex(&key), "plain hex elsewhere");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_plain_key_from_before_is_kept_and_sealed_in_place() {
+        let dir = dir("plain");
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = [7u8; 32];
+        std::fs::write(dir.join("web-session.key"), silvermere_seal::hex(&key)).unwrap();
+        assert_eq!(
+            session_key(&dir),
+            key,
+            "nobody is signed out by the upgrade"
+        );
+        assert_eq!(
+            silvermere_seal::is_sealed(&file(&dir)),
+            silvermere_seal::available()
+        );
+        assert_eq!(session_key(&dir), key, "and the sealed file reads back");
+        assert!(!dir.join("web-session.key.new").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_key_sealed_on_another_computer_is_replaced() {
+        let dir = dir("foreign");
+        std::fs::create_dir_all(&dir).unwrap();
+        let foreign = format!(
+            "{}{}",
+            silvermere_seal::PREFIX,
+            silvermere_seal::hex(&[1u8; 200])
+        );
+        std::fs::write(dir.join("web-session.key"), &foreign).unwrap();
+        let key = session_key(&dir);
+        assert_ne!(file(&dir), foreign, "the unreadable file is replaced");
+        assert_eq!(session_key(&dir), key, "and the new key is kept");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

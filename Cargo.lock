@@ -2303,6 +2303,7 @@ dependencies = [
  "silvermere-import",
  "silvermere-net",
  "silvermere-rules",
+ "silvermere-seal",
  "silvermere-testkit",
  "silvermere-text",
  "silvermere-types",
@@ -2365,6 +2366,7 @@ dependencies = [
  "serde",
  "serde_json",
  "silvermere-engine",
+ "silvermere-seal",
  "silvermere-types",
  "sqlx",
  "thiserror",
@@ -2445,6 +2447,14 @@ dependencies = [
  "rand_chacha 0.10.0",
  "serde_json",
  "silvermere-types",
+]
+
+[[package]]
+name = "silvermere-seal"
+version = "1.2.0"
+dependencies = [
+ "thiserror",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
