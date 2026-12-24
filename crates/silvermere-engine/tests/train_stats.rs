@@ -149,7 +149,7 @@ fn world() -> World {
     elf.basecp = 100;
     s.races.extend([kang, elf]);
     s.spells.push(strength_spell());
-    World::load(test_config(), 8, s).expect("world loads")
+    World::load(test_config(), 8, s, 0).expect("world loads")
 }
 
 struct Harness {
@@ -758,6 +758,10 @@ mod race_change {
         assert_eq!(h.state(id), SessionState::RaceChange(RaceChangeStep::Class));
         let bad = h.bytes(id, "99");
         assert_eq!(bad, b"You must choose a valid class. [ ? for help ]");
+        // `? topic` is help here too, and the step stays
+        let none = "Sorry, no help is available for that topic!\n";
+        assert_eq!(h.line(id, "? xyzzy"), none);
+        assert_eq!(h.state(id), SessionState::RaceChange(RaceChangeStep::Class));
         let from = h.log.len();
         assert_eq!(
             h.line(id, "12"),

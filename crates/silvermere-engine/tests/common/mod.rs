@@ -95,8 +95,8 @@ pub fn tiny_snapshot() -> WorldSnapshot {
 }
 
 /// Fills map 1's missing room numbers up to `upto` with blank rooms, so the start-up room
-/// pass reaches rooms numbered that high: it ends a map's scan at its 50th missing room
-/// number (`MAXMISSROOMS`), and the stock maps have no gaps.
+/// pass reaches rooms numbered that high. A map is walked through its highest present room
+/// and only then ends at 50 missing room numbers; the stock maps have no gaps.
 pub fn dense_map1(s: &mut WorldSnapshot, upto: u32) {
     let have: std::collections::BTreeSet<RoomKey> = s.rooms.iter().map(|r| r.key).collect();
     for n in 1..=upto {
@@ -168,7 +168,7 @@ pub fn holds_moved(out: &str, key: &str) -> bool {
 /// The tiny world, loaded, with room for `max_sessions` sessions; the stock text installed.
 pub fn tiny_world(max_sessions: u16) -> World {
     install_text();
-    World::load(test_config(), max_sessions, tiny_snapshot()).expect("tiny world loads")
+    World::load(test_config(), max_sessions, tiny_snapshot(), 0).expect("tiny world loads")
 }
 
 /// An engine over the tiny world, with its clock and the output receiver.
