@@ -341,6 +341,48 @@ fn read_doc(target: &Path) -> anyhow::Result<(String, toml_edit::DocumentMut)> {
     Ok((text, doc))
 }
 
+/// Seals, in the settings file `target`, each `[[admin.tokens]]` `token` still written in
+/// plain text, so a copy of the file shows `dpapi:...` instead of a usable secret; the names
+/// of the tokens sealed. The rest of the file (comments, order, `sha256` tokens) is left as
+/// it was, and the file is replaced in one step. Nothing to do where sealing is not
+/// available, or when every token is already sealed or hashed.
+pub fn seal_admin_tokens(target: &Path, data_dir: &Path) -> anyhow::Result<Vec<String>> {
+    if !silvermere_seal::available() || !target.exists() {
+        return Ok(Vec::new());
+    }
+    let (_, mut doc) = read_doc(target)?;
+    let mut sealed = Vec::new();
+    if let Some(tokens) = doc
+        .get_mut("admin")
+        .and_then(|a| a.get_mut("tokens"))
+        .and_then(|t| t.as_array_of_tables_mut())
+    {
+        for table in tokens.iter_mut() {
+            let Some(value) = table.get_mut("token").and_then(|v| v.as_value_mut()) else {
+                continue;
+            };
+            let Some(plain) = value.as_str().filter(|s| !silvermere_seal::is_sealed(s)) else {
+                continue;
+            };
+            let stored = silvermere_seal::seal_text(plain, crate::config::TOKEN_PURPOSE)
+                .map_err(|e| anyhow::anyhow!("sealing an admin token: {e}"))?;
+            let decor = value.decor().clone();
+            *value = toml_edit::Value::from(stored);
+            *value.decor_mut() = decor;
+            let name = table
+                .get("name")
+                .and_then(|n| n.as_str())
+                .unwrap_or("?")
+                .to_string();
+            sealed.push(name);
+        }
+    }
+    if !sealed.is_empty() {
+        write_file(target, &doc.to_string(), data_dir)?;
+    }
+    Ok(sealed)
+}
+
 fn get<'a>(doc: &'a toml_edit::DocumentMut, key: &str) -> Option<&'a toml_edit::Value> {
     let mut item = doc.as_item();
     for part in key.split('.') {
@@ -888,6 +930,68 @@ fn edit(target: &Path, data_dir: &Path) -> anyhow::Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+    fn token_file(name: &str) -> (std::path::PathBuf, String) {
+        let dir =
+            std::env::temp_dir().join(format!("sm-seal-tokens-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = format!(
+            "# the sysop's own note\n[[admin.tokens]]\nname = \"cli\"\ntoken = \"sm_plainsecret\"   # for sysop commands\nscopes = [\"admin\"]\n\n[[admin.tokens]]\nname = \"hashed\"\nsha256 = \"{HASH}\"\n"
+        );
+        let file = dir.join("silvermere.toml");
+        std::fs::write(&file, &text).unwrap();
+        (dir, text)
+    }
+
+    #[test]
+    fn plain_admin_tokens_are_sealed_in_the_file_and_still_load() {
+        let (dir, before) = token_file("plain");
+        let file = dir.join("silvermere.toml");
+        let sealed = seal_admin_tokens(&file, &dir).unwrap();
+        let after = std::fs::read_to_string(&file).unwrap();
+        if !silvermere_seal::available() {
+            assert!(sealed.is_empty());
+            assert_eq!(after, before, "nothing seals here: the file is untouched");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        assert_eq!(sealed, vec!["cli"]);
+        assert!(
+            !after.contains("sm_plainsecret"),
+            "a copy of the file shows no secret"
+        );
+        assert!(after.contains("token = \"dpapi:"));
+        assert!(after.contains("# the sysop's own note") && after.contains("# for sysop commands"));
+        assert!(after.contains(HASH), "a hashed token is left as it was");
+        // the settings read back the secret, so the CLI can still send it
+        let cfg = Config::check_file_text(&after).unwrap();
+        let cli = cfg.admin.tokens.iter().find(|t| t.name == "cli").unwrap();
+        assert_eq!(cli.token.as_deref(), Some("sm_plainsecret"));
+        assert!(cfg.admin.unreadable_tokens.is_empty());
+        // a second start has nothing left to do
+        assert!(seal_admin_tokens(&file, &dir).unwrap().is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), after);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_token_sealed_on_another_computer_is_left_out() {
+        let foreign = format!(
+            "{}{}",
+            silvermere_seal::PREFIX,
+            silvermere_seal::hex(&[1u8; 200])
+        );
+        let text = format!(
+            "[[admin.tokens]]\nname = \"elsewhere\"\ntoken = \"{foreign}\"\nscopes = [\"admin\"]\n\n[[admin.tokens]]\nname = \"hashed\"\nsha256 = \"{HASH}\"\n"
+        );
+        let cfg = Config::check_file_text(&text).unwrap();
+        assert_eq!(cfg.admin.unreadable_tokens, vec!["elsewhere"]);
+        let names: Vec<&str> = cfg.admin.tokens.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, vec!["hashed"], "the others still work");
+    }
 
     /// A new file goes to the data directory's owner (the service's user on the `--system`
     /// install, where the folder above it is root's), else the folder's.

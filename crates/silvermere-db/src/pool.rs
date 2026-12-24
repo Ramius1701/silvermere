@@ -46,7 +46,8 @@ pub struct Db {
 
 impl Db {
     /// Opens a pool on `url` (`sqlite:` or `postgres:`). A SQLite file is created when
-    /// missing and opened in WAL mode with `synchronous=NORMAL` and foreign keys on.
+    /// missing and opened in WAL mode with `synchronous=NORMAL`, foreign keys on and
+    /// `secure_delete` on.
     pub async fn connect(url: &str) -> Result<Self> {
         let dialect = Dialect::from_url(url)?;
         let url = normalise_url(dialect, url);
@@ -271,6 +272,9 @@ async fn open_pool_from(options: AnyPoolOptions, dialect: Dialect, url: &str) ->
                     conn.execute("PRAGMA synchronous = NORMAL").await?;
                     conn.execute("PRAGMA foreign_keys = ON").await?;
                     conn.execute("PRAGMA busy_timeout = 10000").await?;
+                    // What a write replaces or deletes is zeroed, not left in the file's
+                    // free space: a sealed address leaves no plain copy behind it.
+                    conn.execute("PRAGMA secure_delete = ON").await?;
                     Ok(())
                 })
             })

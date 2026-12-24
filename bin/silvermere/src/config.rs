@@ -45,6 +45,39 @@ pub struct AdminCfg {
     /// Set by `Config::load` when `SILVERMERE_ADMIN_TOKEN` supplied the `default` token.
     #[serde(skip)]
     pub legacy_env_token: bool,
+    /// The names of tokens whose `token` was sealed on another computer: they are left out
+    /// of `tokens`, and the server says so at startup.
+    #[serde(skip)]
+    pub unreadable_tokens: Vec<String>,
+}
+
+/// What a `token` in `[[admin.tokens]]` is sealed as (`silvermere-seal`).
+pub const TOKEN_PURPOSE: &str = "admin.tokens.token";
+
+impl AdminCfg {
+    /// Opens each `token` written sealed (`dpapi:...`, as the server seals it in the file
+    /// on Windows); a token that cannot be opened here is dropped and named in
+    /// `unreadable_tokens`, so the rest still work.
+    fn open_sealed_tokens(&mut self) {
+        let mut unreadable = Vec::new();
+        self.tokens.retain_mut(|t| {
+            let Some(stored) = t.token.as_deref() else {
+                return true;
+            };
+            match silvermere_seal::open_text(stored, TOKEN_PURPOSE) {
+                silvermere_seal::Stored::Plain(_) => true,
+                silvermere_seal::Stored::Opened(secret) => {
+                    t.token = Some(secret);
+                    true
+                }
+                silvermere_seal::Stored::Unreadable(_) => {
+                    unreadable.push(t.name.clone());
+                    false
+                }
+            }
+        });
+        self.unreadable_tokens = unreadable;
+    }
 }
 
 /// The name of the token made from `SILVERMERE_ADMIN_TOKEN`.
@@ -509,6 +542,7 @@ impl Config {
         }
         // T-108: Neon's `channel_binding=require`, which the driver would warn about each time
         self.database.url = silvermere_db::drop_ignored_params(&self.database.url);
+        self.admin.open_sealed_tokens();
         self.validate().map_err(anyhow::Error::msg)
     }
 

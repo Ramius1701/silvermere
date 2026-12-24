@@ -456,6 +456,7 @@ How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md).
 | `crates/silvermere-net` | telnet transport, line discipline, CP437 |
 | `crates/silvermere-api` | admin HTTP API: health, metrics, who, moderation, restart, events |
 | `crates/silvermere-web` | the web pages: documentation, FAQ, settings, the sysop console |
+| `crates/silvermere-seal` | seals secrets kept on disk to the computer (DPAPI on Windows) |
 | `crates/silvermere-import` | one-time importer for the legacy world files |
 | `crates/silvermere-testkit` | test client, scripted sessions, fixtures |
 | `bin/silvermere` | the server binary |

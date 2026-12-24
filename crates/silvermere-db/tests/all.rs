@@ -16,3 +16,4 @@ mod persist_batch;
 mod persist_latency;
 mod plus;
 mod schema_roundtrip;
+mod sealed_email;

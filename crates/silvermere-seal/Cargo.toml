@@ -1,0 +1,26 @@
+[package]
+name = "silvermere-seal"
+description = "Seals secrets kept on disk to this machine (Windows DPAPI); a no-op elsewhere."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+# one test binary for all of tests/ (tests/all.rs), not one per file (T-129)
+autotests = false
+
+# The one crate allowed `unsafe`: the DPAPI calls are foreign functions. Every other lint is the
+# workspace's; `unsafe_code` is `deny` rather than `forbid` so the Windows module alone can allow
+# it, and nothing else in this crate may.
+[lints.rust]
+unsafe_code = "deny"
+
+[dependencies]
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
